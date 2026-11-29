@@ -1,0 +1,519 @@
+{
+  "name": "AI Customer Support Ticket Triage",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "minute": 50
+            }
+          ]
+        },
+        "maxResults": 50,
+        "filters": {}
+      },
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        224,
+        -16
+      ],
+      "id": "3d528f1f-d957-499d-904a-3c821c930ff9",
+      "name": "Gmail Trigger",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "i0M8rd17HxwuBMh4",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "=https://gmail.googleapis.com/gmail/v1/users/me/messages/{{$json.id}}?format=full",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "gmailOAuth2",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        416,
+        -16
+      ],
+      "id": "f9f0d34f-e140-4963-8588-a2b617cd3051",
+      "name": "HTTP Request",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "i0M8rd17HxwuBMh4",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "let encoded = '';\n\n// Get email body\nif ($json.payload.body?.data) {\n  encoded = $json.payload.body.data;\n} else if ($json.payload.parts?.[0]?.body?.data) {\n  encoded = $json.payload.parts[0].body.data;\n} else if ($json.payload.parts?.[0]?.parts?.[0]?.body?.data) {\n  encoded = $json.payload.parts[0].parts[0].body.data;\n} else {\n  throw new Error('No email body found');\n}\n\n// Decode Base64 email body\nconst emailBody = Buffer.from(\n  encoded.replace(/-/g, '+').replace(/_/g, '/'),\n  'base64'\n).toString('utf8');\n\n// Get headers\nconst headers = $json.payload.headers || [];\n\n// Find From and Subject headers\nconst fromHeader = headers.find(header => header.name === 'From');\nconst subjectHeader = headers.find(header => header.name === 'Subject');\n\nconst from = fromHeader ? fromHeader.value : '';\nconst subject = subjectHeader ? subjectHeader.value : '';\n\n// Extract sender email\nconst emailMatch = from.match(/<([^>]+)>/);\n\nconst customer_email = emailMatch ? emailMatch[1] : '';\n\n// Extract sender name\nconst customer_name = emailMatch\n  ? from.replace(emailMatch[0], '').trim()\n  : from;\n\nreturn [\n  {\n    json: {\n      emailBody,\n      customer_email,\n      customer_name,\n      subject\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        592,
+        -16
+      ],
+      "id": "a2909b09-6083-4c27-afdd-4ab084fff182",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Customer Email: {{ $('Code in JavaScript').item.json.customer_email }}\n\nCustomer Message:\n{{ $json.emailBody }}",
+        "options": {
+          "systemMessage": "You are an AI Customer Support Ticket Triage Agent.\n\nAnalyze the customer email.\n\nThe customer's email address is provided above.\nUse it exactly as provided.\n\nReturn ONLY valid JSON with these fields:\n\ncustomer_email\ncategory\npriority\ndepartment\nsentiment\nhuman_review\nsummary\nreply\n\nRules:\n- Copy the provided customer email exactly.\n- Never generate or invent an email address.\n- Never extract an email address from the message body.\n- Only analyze the customer message."
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        784,
+        -16
+      ],
+      "id": "acca027e-61f6-4954-b331-7f9b5e8b18cb",
+      "name": "AI Agent"
+    },
+    {
+      "parameters": {
+        "model": "llama-3.1-8b-instant",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+      "typeVersion": 1,
+      "position": [
+        752,
+        176
+      ],
+      "id": "2806b6f0-b7d5-434b-916b-7417585457b0",
+      "name": "Groq Chat Model",
+      "credentials": {
+        "groqApi": {
+          "id": "17egHIJkutLotCb7",
+          "name": "Groq account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const response = $json.output || $json.text || JSON.stringify($json);\n\nconst cleanJSON = response\n  .replace(/```json/g, \"\")\n  .replace(/```/g, \"\")\n  .trim();\n\nconst data = JSON.parse(cleanJSON);\n\nreturn [\n  {\n    json: data\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1104,
+        -16
+      ],
+      "id": "e9fcd650-2d68-453b-8a6c-6114b020ec5a",
+      "name": "Code in JavaScript1"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "1014bf29-49c3-412e-9b71-7b1128c22cff",
+              "leftValue": "={{$json.priority}}",
+              "rightValue": "=High",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1312,
+        -16
+      ],
+      "id": "8eac1b8a-aa0c-496e-93aa-8a9dde6470f2",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "resource": "databasePage",
+        "databaseId": {
+          "__rl": true,
+          "value": "53c7af35-6e3e-4a40-bc23-32813d9a6c52",
+          "mode": "list",
+          "cachedResultName": "Support Tickets",
+          "cachedResultUrl": "https://app.notion.com/p/53c7af356e3e4a40bc2332813d9a6c52"
+        },
+        "propertiesUi": {
+          "propertyValues": [
+            {
+              "key": "Ticket Name|title",
+              "title": "={{ $json.category }} -  {{ $json.priority }}"
+            },
+            {
+              "key": "Ticket ID|number",
+              "numberValue": 1
+            },
+            {
+              "key": "Customer Email|email",
+              "emailValue": "={{ $json.customer_email }}"
+            },
+            {
+              "key": "Category|select",
+              "selectValue": "={{ $json.category }}"
+            },
+            {
+              "key": "Priority|select",
+              "selectValue": "={{ $json.priority }}"
+            },
+            {
+              "key": "Department|rich_text",
+              "textContent": "={{ $json.department }}"
+            },
+            {
+              "key": "Sentiment|select",
+              "selectValue": "={{ $json.sentiment }}"
+            },
+            {
+              "key": "Summary|rich_text",
+              "textContent": "={{ $json.summary }}"
+            },
+            {
+              "key": "Status|select",
+              "selectValue": "Open"
+            },
+            {
+              "key": "AI Reply|rich_text",
+              "textContent": "={{ $json.reply }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.notion",
+      "typeVersion": 2.2,
+      "position": [
+        1632,
+        224
+      ],
+      "id": "89d45d38-0598-4027-b6ed-02a17e4d85f1",
+      "name": "Create a database page",
+      "credentials": {
+        "notionApi": {
+          "id": "w9qgYmIoyLTDh3Qp",
+          "name": "Notion account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "databasePage",
+        "databaseId": {
+          "__rl": true,
+          "value": "53c7af35-6e3e-4a40-bc23-32813d9a6c52",
+          "mode": "list",
+          "cachedResultName": "Support Tickets",
+          "cachedResultUrl": "https://app.notion.com/p/53c7af356e3e4a40bc2332813d9a6c52"
+        },
+        "propertiesUi": {
+          "propertyValues": [
+            {
+              "key": "Ticket ID|number"
+            },
+            {
+              "key": "Ticket Name|title",
+              "title": "={{ $json.category }} - {{ $json.priority }}"
+            },
+            {
+              "key": "Category|select",
+              "selectValue": "={{ $json.category }}"
+            },
+            {
+              "key": "Priority|select",
+              "selectValue": "={{ $json.priority }}"
+            },
+            {
+              "key": "Department|rich_text",
+              "textContent": "={{ $json.department }}"
+            },
+            {
+              "key": "AI Reply|rich_text",
+              "textContent": "={{ $json.reply }}"
+            },
+            {
+              "key": "Customer Email|email",
+              "emailValue": "={{ $json.customer_email }}"
+            },
+            {
+              "key": "Sentiment|select",
+              "selectValue": "={{ $json.sentiment }}"
+            },
+            {
+              "key": "Status|select",
+              "selectValue": "Open"
+            },
+            {
+              "key": "Summary|rich_text",
+              "textContent": "={{ $json.summary }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.notion",
+      "typeVersion": 2.2,
+      "position": [
+        1616,
+        -240
+      ],
+      "id": "fd070c90-f70b-4ee1-bcf2-190d9778a2b1",
+      "name": "Create a database page1",
+      "credentials": {
+        "notionApi": {
+          "id": "w9qgYmIoyLTDh3Qp",
+          "name": "Notion account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "(HIGH PRIORITY):\n\nIf the email issue is urgent, create a ticket in notion & send an email to respective department as well\n"
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        1296,
+        -256
+      ],
+      "typeVersion": 1,
+      "id": "8dfaad43-b243-4d4f-92fe-6f8d5d856d52",
+      "name": "Sticky Note"
+    },
+    {
+      "parameters": {
+        "content": "(LOW PRIORITY):\n\nIf the email issue is not urgent , create a ticket in notion only"
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        1312,
+        176
+      ],
+      "typeVersion": 1,
+      "id": "f880ac1d-1ebd-48f7-9b8f-93592c448b9e",
+      "name": "Sticky Note1"
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Code in JavaScript').item.json.customer_email }}",
+        "subject": "={{ $('Gmail Trigger').item.json.Subject }}",
+        "message": "=<p>Dear {{ $('Code in JavaScript').item.json.customer_name }},</p>\n\n<p>{{ $json.property_ai_reply }}</p>\n\n<p>If you have any additional questions or need further assistance, simply reply to this email and our support team will be happy to help.</p>\n\n<p>\nBest regards,<br>\nSupport Team\n</p>",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1856,
+        -240
+      ],
+      "id": "f66d6283-0962-4f6a-9ea9-b813f8544cbc",
+      "name": "Send a AI gen response to client",
+      "webhookId": "5cefdcfd-dc43-4f64-aecc-70ab23f60f32",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "i0M8rd17HxwuBMh4",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "anamdaoud77@gmail.com",
+        "subject": "=🚨 High Priority Support Ticket - {{$json.category}}",
+        "message": "=<h2>🚨 High Priority Support Ticket</h2>\n\n<p>A high priority customer support ticket has been detected.</p>\n\n<hr>\n\n<h3>Ticket Details</h3>\n\n<p>\n<b>Category:</b> {{$json.category}}<br>\n<b>Priority:</b> {{$json.priority}}<br>\n<b>Department:</b> {{$json.department}}<br>\n<b>Customer Sentiment:</b> {{$json.sentiment}}\n</p>\n\n<h3>Issue Summary</h3>\n\n<p>\n{{$json.summary}}\n</p>\n\n<h3>AI Generated Reply</h3>\n\n<p>\n{{$json.reply}}\n</p>\n\n<hr>\n\n<p>\nPlease review this ticket immediately.\n</p>",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1856,
+        -32
+      ],
+      "id": "4038ee2d-530c-40ac-83d1-f7a9d8717307",
+      "name": "Send a msg to respective dept.",
+      "webhookId": "92707f69-c6ab-46d7-994a-9458eebb29d3",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "i0M8rd17HxwuBMh4",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Code in JavaScript').item.json.customer_email }}",
+        "subject": "={{ $('Gmail Trigger').item.json.Subject }}",
+        "message": "=<p>Dear {{ $('Code in JavaScript').item.json.customer_name }},</p>  <p>{{ $('Code in JavaScript1').item.json.reply }}</p>  <p>If you have any additional questions or need further assistance, simply reply to this email and our support team will be happy to help.</p>  <p> Best regards,<br> Support Team </p>",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1872,
+        224
+      ],
+      "id": "dcabce10-eb6e-4959-a582-a1e193503675",
+      "name": "Send a AI gen response to client1",
+      "webhookId": "cedb2bb4-9283-4e73-9353-ccc40de22e35",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "i0M8rd17HxwuBMh4",
+          "name": "Gmail account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Gmail Trigger": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript1": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Send a msg to respective dept.",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Create a database page1",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Create a database page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create a database page": {
+      "main": [
+        [
+          {
+            "node": "Send a AI gen response to client1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create a database page1": {
+      "main": [
+        [
+          {
+            "node": "Send a AI gen response to client",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send a msg to respective dept.": {
+      "main": [
+        []
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "96de6e81-92e8-4a24-bf9e-a6c1102c4522",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "d9cdbfe6abe0370918b78ab1dd6de794b374bb506c57504fb292b3b322613e94"
+  },
+  "nodeGroups": [],
+  "id": "wbcQn8PMaol4rEAx",
+  "tags": []
+}
